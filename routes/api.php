@@ -107,6 +107,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/reports/by-company-size', [DashboardController::class, 'reportByCompanySize']);
         Route::get('/reports/export/csv', [DashboardController::class, 'exportToCsv']);
         Route::get('/reports/export/pdf', [DashboardController::class, 'exportToPdf']);
+        Route::get('/reports/export/excel', [DashboardController::class, 'exportToExcel']);
     });
 });
 

@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ExportComplaintsExcelRequest;
 use App\Models\Complaint;
 use App\Services\ReportService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class DashboardController extends Controller
 {
@@ -95,5 +98,10 @@ class DashboardController extends Controller
         return $this->reportService->exportComplaintsPdf(
             $request->query()
         );
+    }
+
+    public function exportToExcel(ExportComplaintsExcelRequest $request): BinaryFileResponse|JsonResponse
+    {
+        return $this->reportService->exportComplaintsExcel($request->validated());
     }
 }
