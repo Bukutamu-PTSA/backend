@@ -9,7 +9,9 @@ use App\Models\Notification;
 use Carbon\Carbon;
 use Dompdf\Dompdf;
 use Dompdf\Options;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportService
@@ -284,6 +286,124 @@ class ReportService
 
             echo $dompdf->output();
         }, 200, $headers);
+    }
+
+    /**
+     * Ekspor pengaduan ke .xlsx untuk satu periode: harian, bulanan, triwulan, atau tahunan.
+     *
+     * @param  array{period: string, date?: ?string, year?: ?int, month?: ?int, quarter?: ?int}  $filters
+     */
+    public function exportComplaintsExcel(array $filters): BinaryFileResponse|JsonResponse
+    {
+        ['start' => $start, 'end' => $end, 'label' => $periodLabel, 'suffix' => $fileSuffix]
+            = $this->resolveExportPeriod($filters);
+
+        $query = Complaint::query()
+            ->with(['complainant', 'company.sector', 'company.size', 'category'])
+            ->where('complaint_date', '>=', $start)
+            ->where('complaint_date', '<', $end)
+            ->orderBy('complaint_date')
+            ->orderBy('id');
+
+        $total = (clone $query)->count();
+
+        if ($total === 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tidak ada data pengaduan pada periode '.$periodLabel.'.',
+            ], 404);
+        }
+
+        $rows = $query->lazy(200)->values()->map(fn (Complaint $complaint, int $index) => [
+            $index + 1,
+            $complaint->ticket_number ?? '-',
+            $complaint->complaint_date?->copy()->locale('id')->translatedFormat('d M Y') ?? '-',
+            $complaint->jenis_pengaduan_label ?? '-',
+            $complaint->complainant?->nama_lengkap ?? '-',
+            $complaint->complainant?->jabatan ?? '-',
+            $complaint->complainant?->no_telp ?? '-',
+            $complaint->complainant?->email ?? '-',
+            $complaint->company?->nama_perusahaan ?? '-',
+            $complaint->company?->sector?->sector_name ?? '-',
+            (int) ($complaint->company?->jumlah_naker ?? 0),
+            $complaint->company?->size?->size_name ?? '-',
+            $complaint->company?->provinsi ?? '-',
+            $complaint->company?->kota_kab ?? '-',
+            $complaint->description ?? '-',
+        ]);
+
+        $path = tempnam(sys_get_temp_dir(), 'report-pengaduan');
+
+        app(XlsxWriter::class)->write($path, [
+            'No',
+            'No. Tiket',
+            'Tanggal Pengaduan',
+            'Jenis Pengaduan',
+            'Pelapor',
+            'Jabatan',
+            'No. Telp Pelapor',
+            'Email Pelapor',
+            'Perusahaan',
+            'Sektor Industri',
+            'Jumlah Tenaga Kerja',
+            'Skala Usaha',
+            'Provinsi',
+            'Kota/Kabupaten',
+            'Deskripsi Aduan',
+        ], $rows, [
+            'title' => 'Report Pengaduan',
+            'subtitle' => 'Periode: '.$periodLabel.' ('.number_format($total, 0, ',', '.').' data)',
+            'sheet_name' => 'Report Pengaduan',
+            'column_widths' => [6, 22, 18, 28, 24, 18, 18, 28, 30, 28, 12, 14, 22, 24, 60],
+        ]);
+
+        return response()
+            ->download($path, 'Report_Pengaduan_'.$fileSuffix.'.xlsx', [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ])
+            ->deleteFileAfterSend();
+    }
+
+    /**
+     * Rentang [start, end) beserta label dan suffix nama file untuk periode ekspor.
+     *
+     * @param  array{period: string, date?: ?string, year?: ?int, month?: ?int, quarter?: ?int}  $filters
+     * @return array{start: Carbon, end: Carbon, label: string, suffix: string}
+     */
+    private function resolveExportPeriod(array $filters): array
+    {
+        $period = $filters['period'];
+        $year = (int) ($filters['year'] ?? 0);
+        $quarter = (int) ($filters['quarter'] ?? 1);
+
+        $start = match ($period) {
+            'daily' => Carbon::createFromFormat('Y-m-d', $filters['date'])->startOfDay(),
+            'monthly' => Carbon::create($year, (int) $filters['month'], 1),
+            'quarterly' => Carbon::create($year, ($quarter - 1) * 3 + 1, 1),
+            'yearly' => Carbon::create($year, 1, 1),
+        };
+
+        $end = match ($period) {
+            'daily' => $start->copy()->addDay(),
+            'monthly' => $start->copy()->addMonthNoOverflow(),
+            'quarterly' => $start->copy()->addMonthsNoOverflow(3),
+            'yearly' => $start->copy()->addYearNoOverflow(),
+        };
+
+        $localized = fn (Carbon $date, string $format) => $date->copy()->locale('id')->translatedFormat($format);
+
+        [$label, $suffix] = match ($period) {
+            'daily' => [$localized($start, 'd F Y'), $start->format('Y-m-d')],
+            'monthly' => [$localized($start, 'F Y'), $start->format('Y-m')],
+            'quarterly' => [
+                'Triwulan '.['I', 'II', 'III', 'IV'][$quarter - 1]." {$year} ("
+                    .$localized($start, 'F').' – '.$localized($end->copy()->subMonthNoOverflow(), 'F').')',
+                "{$year}-TW{$quarter}",
+            ],
+            'yearly' => ["Tahun {$year}", (string) $year],
+        };
+
+        return compact('start', 'end', 'label', 'suffix');
     }
 
     private function getReportData(array $filters): array

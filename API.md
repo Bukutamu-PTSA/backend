@@ -152,10 +152,22 @@ Create requests require unique `category_code` and `category_name`. Update reque
 | GET | `/v1/reports/by-category` | Admin | Return complaint counts by category. |
 | GET | `/v1/reports/by-company-size` | Admin | Return complaint counts by company-size range. |
 | GET | `/v1/reports/export/csv` | Admin | Download a CSV complaint report. |
+| GET | `/v1/reports/export/excel` | Admin | Download an `.xlsx` complaint report for one day, month, quarter, or year. |
 
 `/dashboard/complaint-summary` and `/dashboard/statistics` accept optional `period=today`. Any other non-empty period value returns HTTP `422`.
 
 `/v1/reports/by-category`, `/v1/reports/by-company-size`, and `/v1/reports/export/csv` accept optional `start_date` and `end_date`. The CSV export also accepts optional `status`.
+
+`/v1/reports/export/excel` requires `period` and filters on `complaint_date`:
+
+| `period` | Other required parameters | Example | File name |
+|---|---|---|---|
+| `daily` | `date` (`Y-m-d`) | `period=daily&date=2026-09-15` | `Report_Pengaduan_2026-09-15.xlsx` |
+| `monthly` | `year`, `month` (1-12) | `period=monthly&year=2026&month=9` | `Report_Pengaduan_2026-09.xlsx` |
+| `quarterly` | `year`, `quarter` (1-4; 1 = Jan-Mar) | `period=quarterly&year=2026&quarter=3` | `Report_Pengaduan_2026-TW3.xlsx` |
+| `yearly` | `year` | `period=yearly&year=2026` | `Report_Pengaduan_2026.xlsx` |
+
+A period with no complaints returns HTTP `404`; invalid parameters return HTTP `422`.
 
 ## Complaints
 
